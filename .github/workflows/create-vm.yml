@@ -1,0 +1,58 @@
+name: Create Oracle VM
+
+on:
+  schedule:
+    # UTC times. 06:07 / 09:07 / 12:07 UTC = 1:07 / 4:07 / 7:07 AM Toronto (EST; one hour later in summer).
+    - cron: '7 6,9,12 * * *'
+  workflow_dispatch: {}   # "Run workflow" button for manual runs
+
+concurrency:
+  group: create-vm
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write   # opens an issue on success so GitHub emails you
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OCI CLI
+        run: pip install --quiet oci-cli
+
+      - name: Write OCI config from secrets
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.oci
+          printf '%s\n' "$OCI_PRIVATE_KEY" > ~/.oci/oci_api_key.pem
+          cat > ~/.oci/config <<EOF
+          [DEFAULT]
+          user=$OCI_USER_OCID
+          fingerprint=$OCI_FINGERPRINT
+          tenancy=$OCI_TENANCY_OCID
+          region=ca-toronto-1
+          key_file=$HOME/.oci/oci_api_key.pem
+          EOF
+          chmod 600 ~/.oci/config ~/.oci/oci_api_key.pem
+
+      - name: Try to create the VM (45 min window)
+        id: create
+        shell: pwsh
+        run: ./oci-create-vm.ps1 -MaxMinutes 45
+
+      - name: Open an issue with the result
+        if: steps.create.outputs.created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Oracle VM created: ${{ steps.create.outputs.ip }}" \
+            --body "instance-20261129-1202 is running (${{ steps.create.outputs.size }}, 200 GB boot). Public IP: ${{ steps.create.outputs.ip }}. Disable this workflow now: Actions > Create Oracle VM > ... > Disable workflow."
