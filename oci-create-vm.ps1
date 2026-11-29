@@ -81,3 +81,4 @@ for ($round = 1; (Get-Date) -lt $deadline; $round++) {
     Start-Sleep $IntervalSeconds
 }
 Write-Host "Time limit reached without capacity. Will try again next run."
+exit 0   # explicit: otherwise the last failed oci call's exit code leaks out and marks the run failed
